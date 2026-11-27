@@ -12,7 +12,7 @@ SLIDE_HEADINGS=['Kurz erklärt','Das steckt oft dahinter','Das solltest du prüf
 
 def complete(url, job_id, ok, **extra):
     try:
-        requests.post(url, headers={**HEAD,'Content-Type':'application/json'}, json={'job_id':job_id,'ok':bool(ok),**extra}, timeout=30)
+        requests.post(url, headers={**HEAD,'Content-Type':'application/json'}, json={'job_id':job_id,'ok':bool(ok),**extra}, timeout=8)
     except Exception as e: print('Callback failed:',e)
 
 def clean_text(s): return re.sub(r'\s+',' ',s or '').strip()
@@ -142,7 +142,7 @@ def tts_chunks(text,max_chars=850):
     return out or [clean_text(text)]
 
 def synthesize_voice(text,out_wav,td):
-    model=Path(__file__).resolve().parent.parent/'voices'/'de_DE-thorsten-medium.onnx'
+    model=Path(__file__).resolve().parent/'voices'/'de_DE-thorsten-medium.onnx'
     try:
         from piper import PiperVoice,SynthesisConfig
         if not model.exists():raise FileNotFoundError(str(model))
