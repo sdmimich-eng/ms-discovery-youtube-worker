@@ -1,40 +1,83 @@
-import json
-import os
-import sys
+import json, os, re, sys, math, wave, tempfile, subprocess
 from pathlib import Path
-
+from PIL import Image, ImageOps, ImageDraw, ImageEnhance, ImageFilter
 import render_and_upload_v2 as worker
-import run_v13_dynamic as dynamic
 
-claim_path = Path(os.environ.get('MSD_CLAIM_FILE') or 'worker/claimed_job.json')
-if not claim_path.exists():
-    print('Claim-Datei fehlt:', claim_path)
-    sys.exit(2)
+def card(image, text, output, index, total, domain):
+    with Image.open(image) as source:
+        bg=ImageOps.fit(source.convert('RGB'), (1920,1080), method=Image.Resampling.LANCZOS)
+    bg=ImageEnhance.Brightness(bg.filter(ImageFilter.GaussianBlur(2))).enhance(.75)
+    d=ImageDraw.Draw(bg,'RGBA')
+    d.rounded_rectangle((105,150,1815,930),radius=40,fill=(8,18,35,224))
+    d.rectangle((105,190,120,890),fill=(56,199,240,255))
+    for size in range(64,23,-2):
+        f=worker.font(size,False); lines=worker.wrap(d,text,f,1490); lh=math.ceil(size*1.38)
+        if len(lines)*lh<=600 and all(d.textlength(line,font=f)<=1490 for line in lines): break
+    else: raise RuntimeError('Text passt nicht vollständig auf die Karte')
+    y=200+(610-len(lines)*lh)//2
+    for line in lines:
+        d.text((210,y),line,font=f,fill='white');y+=lh
+    d.text((210,860),domain,font=worker.font(28,True),fill=(160,220,255))
+    d.text((1710,860),f'{index}/{total}',font=worker.font(28),anchor='ra',fill='white')
+    bg.save(output,quality=94)
 
-job = json.loads(claim_path.read_text(encoding='utf-8'))
-original_get = worker.requests.get
-served = {'done': False}
+def units_for(title, text):
+    title=worker.clean_text(title).rstrip('.!?')+'.'
+    chosen=[]; seen=set()
+    for sentence in worker.sentences(text):
+        words=sentence.split(); key=sentence.casefold()
+        if key in seen or len(words)>48 or not sentence.endswith(('.','!','?')):continue
+        seen.add(key);chosen.append(sentence)
+        if len(chosen)>=11:break
+    if len(chosen)<3:raise RuntimeError('Zu wenig vollständiger Artikeltext für ein hochwertiges Video')
+    result=[]
+    for sentence in [title]+chosen+['Die vollständige Anleitung findest du über den Link in der Videobeschreibung.']:
+        words=sentence.split()
+        while words:
+            result.append(' '.join(words[:22]));words=words[22:]
+    return result
 
+def main():
+    job=json.loads(Path(os.environ.get('MSD_CLAIM_FILE') or 'worker/claimed_job.json').read_text(encoding='utf-8'))
+    jid=job['id']; url=job['complete_url']; vid=''
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            td=Path(tmp); text,imgs=worker.fetch_article(job['article_url'],job.get('description',''))
+            images=[]
+            for i,u in enumerate(dict.fromkeys([job.get('image_url','')]+imgs[:3])):
+                path=td/f'img{i}.jpg'
+                if u and worker.download_image(u,path):images.append(path)
+            if not images:raise RuntimeError('Kein verwendbares Beitragsbild')
+            units=units_for(job['title'],text); domain=worker.domain_label(job['article_url'])
+            thumb=td/'thumbnail.jpg'
+            with Image.open(images[0]) as src:
+                ImageOps.fit(src.convert('RGB'),(1280,720),method=Image.Resampling.LANCZOS).save(thumb,quality=94)
+            frames_per_second=25; samples_per_frame=48000//frames_per_second
+            slides=[]; lengths=[]
+            with wave.open(str(td/'voice.wav'),'wb') as combined:
+                combined.setnchannels(1);combined.setsampwidth(2);combined.setframerate(48000)
+                for i,unit in enumerate(units):
+                    seg=td/f'seg{i}';seg.mkdir(); raw=seg/'raw.wav'; normalized=seg/'normalized.wav'
+                    worker.synthesize_voice(unit,raw,seg)
+                    subprocess.run(['ffmpeg','-v','error','-y','-i',str(raw),'-ac','1','-ar','48000','-c:a','pcm_s16le',str(normalized)],check=True,timeout=30)
+                    with wave.open(str(normalized),'rb') as source:
+                        samples=source.getnframes(); pcm=source.readframes(samples)
+                    frames=math.ceil(max(samples+12000,120000)/samples_per_frame)
+                    padded=frames*samples_per_frame
+                    combined.writeframes(pcm+b'\0'*(2*(padded-samples)))
+                    slide=td/f'card{i:03}.jpg';card(images[i%len(images)],unit,slide,i+1,len(units),domain)
+                    slides.append(slide);lengths.append(frames/frames_per_second)
+            concat=td/'slides.txt';concat.write_text(''.join(f"file '{p}'\nduration {d:.2f}\n" for p,d in zip(slides,lengths))+f"file '{slides[-1]}'\n",encoding='utf-8')
+            video=td/'video.mp4'
+            subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',str(concat),'-i',str(td/'voice.wav'),'-vf','scale=1920:1080,format=yuv420p','-r','25','-c:v','libx264','-preset','fast','-crf','22','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',str(video)],check=True,timeout=600)
+            vid=worker.upload_youtube(video,job)
+            if not vid:raise RuntimeError('YouTube lieferte keine Video-ID')
+            worker.set_thumbnail(vid,thumb,job['youtube_access_token'])
+            worker.complete(url,jid,True,video_id=vid)
+            return 0
+    except Exception as exc:
+        print('Worker error:',repr(exc))
+        if not vid:worker.complete(url,jid,False,error=str(exc)[:700])
+        return 1
 
-class ClaimedResponse:
-    def __init__(self, payload):
-        self._payload = payload
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return {'job': self._payload}
-
-
-def get_with_claim(url, *args, **kwargs):
-    if not served['done'] and str(url).rstrip('/') == str(worker.WORKER_URL).rstrip('/'):
-        served['done'] = True
-        return ClaimedResponse(job)
-    return original_get(url, *args, **kwargs)
-
-
-worker.requests.get = get_with_claim
-
-if __name__ == '__main__':
-    sys.exit(dynamic.main())
+if __name__=='__main__':sys.exit(main())
