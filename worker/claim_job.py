@@ -46,6 +46,8 @@ def fetch_json(url, timeout, label):
 
 def retry_fetch(url, label, attempts=3, timeout=18):
     last = None
+    attempts = 1
+    timeout = min(timeout, 8)
     for n in range(1, attempts + 1):
         try:
             data = fetch_json(url, timeout, f'{label} attempt {n}/{attempts}')
@@ -80,17 +82,8 @@ if youtube_has:
     kind = 'youtube'
     claim_url = base_job_url
 elif not youtube_reached:
-    print('YouTube preflight unreachable; trying one direct YouTube recovery claim.')
-    data, claim_reached = retry_fetch(base_job_url, 'YouTube recovery claim', attempts=2, timeout=28)
-    job = data.get('job') if isinstance(data, dict) else None
-    if job:
-        claim_path.parent.mkdir(parents=True, exist_ok=True)
-        claim_path.write_text(json.dumps(job, ensure_ascii=False), encoding='utf-8')
-        emit('has_work', 'true'); emit('job_kind', 'youtube'); emit('is_youtube', 'true'); emit('is_social', 'false'); emit('urgent', 'true' if job.get('urgent') else 'false')
-        print('YouTube recovery job claimed:', str(job.get('title') or '')[:120])
-        sys.exit(0)
     emit('has_work', 'false'); emit('urgent', 'false'); emit('is_youtube', 'false'); emit('is_social', 'false')
-    print('YouTube endpoint remains unavailable; skip Social so YouTube keeps priority. Next scheduler run retries.')
+    print('Zentrale nicht erreichbar: kein weiterer Versuch in diesem Lauf.')
     sys.exit(0)
 else:
     social_status, social_reached = retry_fetch(social_work_url, 'Social preflight', attempts=2, timeout=15)
