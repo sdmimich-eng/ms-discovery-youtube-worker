@@ -7,10 +7,8 @@ on:
       - 'worker/**'
       - '.github/workflows/ms-discovery-youtube.yml'
   schedule:
-    # Einfacher 15-Minuten-Takt. Der Worker fragt nur leicht den Queue-Status ab
-    # und rendert nur, wenn Discovery wirklich einen faelligen Job bereitstellt.
-    # Dadurch bleibt das Tageslimit 3-4 Videos in Discovery massgeblich.
-    - cron: '*/15 * * * *'
+    # Zwei leichte Abfragen je Stunde, keine Wiederholung bei Timeout.
+    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,7 +21,7 @@ concurrency:
 jobs:
   render-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
