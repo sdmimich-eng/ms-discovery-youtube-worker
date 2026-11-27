@@ -19,7 +19,7 @@ def clean_text(s): return re.sub(r'\s+',' ',s or '').strip()
 
 def fetch_article(url, fallback):
     try:
-        r=requests.get(url,timeout=25,headers={'User-Agent':'Mozilla/5.0 (compatible; MS-Ratgeber/1.1)'});r.raise_for_status()
+        r=requests.get(url,timeout=8,headers={'User-Agent':'Mozilla/5.0 (compatible; MS-Ratgeber/1.1)'});r.raise_for_status()
         soup=BeautifulSoup(r.text,'html.parser')
         for t in soup(['script','style','nav','footer','header','aside','form']): t.decompose()
         root=soup.find('article') or soup.find('main') or soup.body;paras=[]
@@ -63,7 +63,7 @@ def slide_points(text,max_points=3):
 
 def download_image(url,out):
     try:
-        r=requests.get(url,timeout=20,headers={'User-Agent':'Mozilla/5.0'});r.raise_for_status();out.write_bytes(r.content)
+        r=requests.get(url,timeout=8,headers={'User-Agent':'Mozilla/5.0'});r.raise_for_status();out.write_bytes(r.content)
         im=Image.open(out);im.verify();return True
     except Exception:return False
 
@@ -142,11 +142,11 @@ def tts_chunks(text,max_chars=850):
     return out or [clean_text(text)]
 
 def synthesize_voice(text,out_wav,td):
-    model=Path(__file__).resolve().parent/'voices'/'de_DE-thorsten-medium.onnx'
+    model=Path(__file__).resolve().parent.parent/'voices'/'de_DE-thorsten-medium.onnx'
     try:
         from piper import PiperVoice,SynthesisConfig
         if not model.exists():raise FileNotFoundError(str(model))
-        voice=PiperVoice.load(str(model));parts=[];syn=SynthesisConfig(length_scale=1.04,noise_scale=0.62,noise_w_scale=0.78,normalize_audio=True)
+        voice=PiperVoice.load(str(model));parts=[];syn=SynthesisConfig(length_scale=1.12,noise_scale=0.62,noise_w_scale=0.78,normalize_audio=True)
         for i,chunk in enumerate(tts_chunks(text)):
             wavp=Path(td)/f'voice_{i:02d}.wav'
             with wave.open(str(wavp),'wb') as wf:voice.synthesize_wav(chunk,wf,syn_config=syn)
@@ -157,7 +157,7 @@ def synthesize_voice(text,out_wav,td):
             subprocess.run(['ffmpeg','-y','-f','concat','-safe','0','-i',str(listing),'-c:a','pcm_s16le',str(out_wav)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         print('TTS: Piper de_DE-thorsten-medium');return
     except Exception as e:print('Piper TTS fallback:',repr(e))
-    txt=Path(td)/'narration.txt';txt.write_text(text,encoding='utf-8');subprocess.run(['espeak-ng','-v','de','-s','152','-w',str(out_wav),'-f',str(txt)],check=True)
+    txt=Path(td)/'narration.txt';txt.write_text(text,encoding='utf-8');subprocess.run(['espeak-ng','-v','de','-s','140','-w',str(out_wav),'-f',str(txt)],check=True)
 
 def build_narration(title,text):
     useful=clean_text(' '.join(sentence_chunks(text,9)))[:6100]
