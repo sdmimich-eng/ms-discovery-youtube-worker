@@ -26,10 +26,10 @@ def units_for(title, text):
     chosen=[]; seen=set()
     for sentence in worker.sentences(text):
         words=sentence.split(); key=sentence.casefold()
-        if key in seen or len(words)>48 or not sentence.endswith(('.','!','?')):continue
+        if key in seen or len(words)>100:continue
         seen.add(key);chosen.append(sentence)
         if len(chosen)>=11:break
-    if len(chosen)<3:raise RuntimeError('Zu wenig vollständiger Artikeltext für ein hochwertiges Video')
+    if not chosen:raise RuntimeError('Kein nutzbarer Artikeltext verfügbar')
     result=[]
     for sentence in [title]+chosen+['Die vollständige Anleitung findest du über den Link in der Videobeschreibung.']:
         words=sentence.split()
@@ -42,12 +42,16 @@ def main():
     jid=job['id']; url=job['complete_url']; vid=''
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            td=Path(tmp); text,imgs=worker.fetch_article(job['article_url'],job.get('description',''))
+            td=Path(tmp); text,imgs=worker.fetch_article(job['article_url'],job.get('article_excerpt',''))
             images=[]
             for i,u in enumerate(dict.fromkeys([job.get('image_url','')]+imgs[:3])):
                 path=td/f'img{i}.jpg'
                 if u and worker.download_image(u,path):images.append(path)
-            if not images:raise RuntimeError('Kein verwendbares Beitragsbild')
+            if not images:
+                # Neutraler Hintergrund statt Ausfall wegen fehlenden Bildes.
+                fallback=td/'neutral.jpg'
+                Image.new('RGB',(1920,1080),(24,49,72)).save(fallback,quality=94)
+                images.append(fallback)
             units=units_for(job['title'],text); domain=worker.domain_label(job['article_url'])
             thumb=td/'thumbnail.jpg'
             with Image.open(images[0]) as src:
@@ -72,8 +76,8 @@ def main():
             subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',str(concat),'-i',str(td/'voice.wav'),'-vf','scale=1920:1080,format=yuv420p','-r','25','-c:v','libx264','-preset','fast','-crf','22','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',str(video)],check=True,timeout=600)
             vid=worker.upload_youtube(video,job)
             if not vid:raise RuntimeError('YouTube lieferte keine Video-ID')
-            worker.set_thumbnail(vid,thumb,job['youtube_access_token'])
             worker.complete(url,jid,True,video_id=vid)
+            if images[0].name!='neutral.jpg':worker.set_thumbnail(vid,thumb,job['youtube_access_token'])
             return 0
     except Exception as exc:
         print('Worker error:',repr(exc))
