@@ -7,8 +7,8 @@ on:
       - 'worker/**'
       - '.github/workflows/ms-discovery-youtube.yml'
   schedule:
-    # Zwei leichte Abfragen je Stunde, keine Wiederholung bei Timeout.
-    - cron: '7,37 * * * *'
+    # Drei leichte Preflights je Stunde, höchstens ein Job pro Lauf.
+    - cron: '11,31,51 * * * *'
   workflow_dispatch:
 
 permissions:
