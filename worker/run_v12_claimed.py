@@ -76,7 +76,9 @@ def main():
             subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',str(concat),'-i',str(td/'voice.wav'),'-vf','scale=1920:1080,format=yuv420p','-r','25','-c:v','libx264','-preset','fast','-crf','22','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',str(video)],check=True,timeout=600)
             vid=worker.upload_youtube(video,job)
             if not vid:raise RuntimeError('YouTube lieferte keine Video-ID')
-            worker.complete(url,jid,True,video_id=vid)
+            if not worker.complete(url,jid,True,video_id=vid):
+                print('YouTube upload succeeded; WordPress confirmation missing. Video ID:',vid)
+                return 1
             if images[0].name!='neutral.jpg':worker.set_thumbnail(vid,thumb,job['youtube_access_token'])
             return 0
     except Exception as exc:
