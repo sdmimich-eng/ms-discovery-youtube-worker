@@ -11,9 +11,23 @@ HEAD={'X-MSD-Worker-Secret':SECRET,'User-Agent':'MS-Discovery-YouTube-Worker/1.1
 SLIDE_HEADINGS=['Kurz erklärt','Das steckt oft dahinter','Das solltest du prüfen','So gehst du vor','Wichtiger Zwischenschritt','Wenn es noch nicht klappt','Darauf solltest du achten','Die nächsten Schritte','Praktische Lösung','Zum Schluss']
 
 def complete(url, job_id, ok, **extra):
-    try:
-        requests.post(url, headers={**HEAD,'Content-Type':'application/json'}, json={'job_id':job_id,'ok':bool(ok),**extra}, timeout=8)
-    except Exception as e: print('Callback failed:',e)
+    import time
+    payload={'job_id':job_id,'ok':bool(ok),**extra}
+    # One bounded retry of the same callback, never another upload.
+    # MS-Tools 0.6.87 accepts repeated success callbacks idempotently.
+    for attempt in range(2):
+        try:
+            r=requests.post(url, headers={**HEAD,'Content-Type':'application/json'}, json=payload, timeout=15)
+            if r.ok and r.json().get('ok') is True:
+                return True
+            print('Completion callback HTTP',r.status_code)
+            if r.status_code < 500 and r.status_code not in (408,429):
+                return False
+        except Exception as e:
+            print('Completion callback failed:',type(e).__name__)
+        if attempt == 0:
+            time.sleep(3)
+    return False
 
 def clean_text(s): return re.sub(r'\s+',' ',s or '').strip()
 
