@@ -47,7 +47,7 @@ def fetch_json(url, timeout, label):
 def retry_fetch(url, label, attempts=3, timeout=18):
     last = None
     attempts = 1
-    timeout = min(timeout, 8)
+    timeout = min(timeout, 30)
     for n in range(1, attempts + 1):
         try:
             data = fetch_json(url, timeout, f'{label} attempt {n}/{attempts}')
@@ -84,7 +84,7 @@ if youtube_has:
 elif not youtube_reached:
     emit('has_work', 'false'); emit('urgent', 'false'); emit('is_youtube', 'false'); emit('is_social', 'false')
     print('Zentrale nicht erreichbar: kein weiterer Versuch in diesem Lauf.')
-    sys.exit(0)
+    sys.exit(1)
 else:
     social_status, social_reached = retry_fetch(social_work_url, 'Social preflight', attempts=2, timeout=15)
     social_has = bool(isinstance(social_status, dict) and social_status.get('has_work'))
@@ -102,7 +102,7 @@ job = data.get('job') if isinstance(data, dict) else None
 if not job:
     emit('has_work', 'false'); emit('urgent', 'false'); emit('is_youtube', 'false'); emit('is_social', 'false')
     print('Kein Job:', (data.get('message') if isinstance(data, dict) else '') or ('Endpoint nicht erreichbar' if not claim_reached else 'Queue leer'))
-    sys.exit(0)
+    sys.exit(0 if claim_reached else 1)
 
 claim_path.parent.mkdir(parents=True, exist_ok=True)
 claim_path.write_text(json.dumps(job, ensure_ascii=False), encoding='utf-8')
