@@ -71,7 +71,8 @@ def make_quality_thumbnail(image,title,domain,output,forecast=False):
     d=ImageDraw.Draw(bg,'RGBA')
     title=worker.clean_text(title)
     # Remove only generic editorial suffixes, never a model number or a condition.
-    title=re.sub(r'\s+[–—-]\s+(?:was (?:du|Sie|Nutzer) jetzt wissen (?:musst|müssen)|das (?:musst du|müssen Sie) wissen|alles Wichtige im Überblick|einfach erklärt)\s*[.!?]? in [(790,48),(1170,36)]:
+    title=re.sub(r'\s+[–—-]\s+(?:was (?:du|Sie|Nutzer) jetzt wissen (?:musst|müssen)|das (?:musst du|müssen Sie) wissen|alles Wichtige im Überblick|einfach erklärt)\s*[.!?]?$','',title,flags=re.I)
+    for panel,min_size in [(790,48),(1170,36)]:
         for size in range(72,min_size-1,-2):
             f=worker.font(size,True); lines=worker.wrap(d,title,f,panel-104); lh=math.ceil(size*1.17)
             if len(lines)*lh<=445 and all(d.textlength(line,font=f)<=panel-104 for line in lines):break
@@ -107,78 +108,6 @@ def main():
             thumb=td/'thumbnail.jpg'
             try:
                 make_quality_thumbnail(images[0],job['title'],domain,thumb,speculative(job['title'],text))
-            except RuntimeError as exc:
-                print('Thumbnail layout fallback:',str(exc))
-                with Image.open(images[0]) as src:
-                    ImageOps.fit(src.convert('RGB'),(1280,720),method=Image.Resampling.LANCZOS).save(thumb,quality=94)
-            frames_per_second=25; samples_per_frame=48000//frames_per_second
-            slides=[]; lengths=[]
-            with wave.open(str(td/'voice.wav'),'wb') as combined:
-                combined.setnchannels(1);combined.setsampwidth(2);combined.setframerate(48000)
-                for i,unit in enumerate(units):
-                    seg=td/f'seg{i}';seg.mkdir(); raw=seg/'raw.wav'; normalized=seg/'normalized.wav'
-                    worker.synthesize_voice(unit,raw,seg)
-                    subprocess.run(['ffmpeg','-v','error','-y','-i',str(raw),'-ac','1','-ar','48000','-c:a','pcm_s16le',str(normalized)],check=True,timeout=30)
-                    with wave.open(str(normalized),'rb') as source:
-                        samples=source.getnframes(); pcm=source.readframes(samples)
-                    frames=math.ceil(max(samples+12000,120000)/samples_per_frame)
-                    padded=frames*samples_per_frame
-                    combined.writeframes(pcm+b'\0'*(2*(padded-samples)))
-                    slide=td/f'card{i:03}.jpg';card(images[i%len(images)],unit,slide,i+1,len(units),domain)
-                    slides.append(slide);lengths.append(frames/frames_per_second)
-            concat=td/'slides.txt';concat.write_text(''.join(f"file '{p}'\nduration {d:.2f}\n" for p,d in zip(slides,lengths))+f"file '{slides[-1]}'\n",encoding='utf-8')
-            video=td/'video.mp4'
-            subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',str(concat),'-i',str(td/'voice.wav'),'-vf','scale=1920:1080,format=yuv420p','-r','25','-c:v','libx264','-preset','fast','-crf','22','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',str(video)],check=True,timeout=600)
-            vid=worker.upload_youtube(video,job)
-            if not vid:raise RuntimeError('YouTube lieferte keine Video-ID')
-            if not worker.complete(url,jid,True,video_id=vid):
-                print('YouTube upload succeeded; WordPress confirmation missing. Video ID:',vid)
-                return 1
-            worker.set_thumbnail(vid,thumb,job['youtube_access_token'])
-            return 0
-    except Exception as exc:
-        print('Worker error:',repr(exc))
-        if not vid:worker.complete(url,jid,False,error=str(exc)[:700])
-        return 1
-
-if __name__=='__main__':sys.exit(main())
-,'',title,flags=re.I)
-    for panel,min_size in [(790,48),(1170,36)]:
-        for size in range(72,min_size-1,-2):
-            f=worker.font(size,True); lines=worker.wrap(d,title,f,panel-104); lh=math.ceil(size*1.17)
-            if len(lines)*lh<=445 and all(d.textlength(line,font=f)<=panel-104 for line in lines):break
-        else:continue
-        break
-    else:raise RuntimeError('Thumbnail-Titel passt nicht vollständig')
-    d.rounded_rectangle((36,36,36+panel,684),radius=30,fill=(8,21,39,242))
-    d.rounded_rectangle((36,36,48,684),radius=6,fill=(56,199,240,255))
-    d.text((84,72),'MS RATGEBER',font=worker.font(30,True),fill=(115,220,255))
-    y=136+(445-len(lines)*lh)//2
-    for line in lines:
-        d.text((84,y),line,font=f,fill='white');y+=lh
-    d.text((84,622),domain,font=worker.font(28,True),fill=(184,216,237))
-    bg.save(output,quality=91,optimize=True)
-
-
-def main():
-    job=json.loads(Path(os.environ.get('MSD_CLAIM_FILE') or 'worker/claimed_job.json').read_text(encoding='utf-8'))
-    jid=job['id']; url=job['complete_url']; vid=''
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            td=Path(tmp); text,imgs=worker.fetch_article(job['article_url'],job.get('article_excerpt',''))
-            images=[]
-            for i,u in enumerate(dict.fromkeys([job.get('image_url','')]+imgs[:3])):
-                path=td/f'img{i}.jpg'
-                if u and worker.download_image(u,path):images.append(path)
-            if not images:
-                # Neutraler Hintergrund statt Ausfall wegen fehlenden Bildes.
-                fallback=td/'neutral.jpg'
-                Image.new('RGB',(1920,1080),(24,49,72)).save(fallback,quality=94)
-                images.append(fallback)
-            units=units_for(job['title'],text); domain=worker.domain_label(job['article_url'])
-            thumb=td/'thumbnail.jpg'
-            try:
-                make_quality_thumbnail(images[0],job['title'],domain,thumb)
             except RuntimeError as exc:
                 print('Thumbnail layout fallback:',str(exc))
                 with Image.open(images[0]) as src:
