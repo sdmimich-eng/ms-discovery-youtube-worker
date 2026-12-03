@@ -45,6 +45,9 @@ jobs:
           PY
 
   media-fallback:
+    concurrency:
+      group: ms-discovery-media-worker
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
