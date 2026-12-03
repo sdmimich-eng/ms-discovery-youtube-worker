@@ -39,8 +39,7 @@ def fetch_json(url, timeout, label):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
-        body = e.read().decode('utf-8', errors='replace')[:1600]
-        print(f'{label} HTTP {e.code}: {body}')
+        print(f'{label} HTTP {e.code}')
         raise
 
 
@@ -85,6 +84,10 @@ elif not youtube_reached:
     emit('has_work', 'false'); emit('urgent', 'false'); emit('is_youtube', 'false'); emit('is_social', 'false')
     print('Zentrale nicht erreichbar: kein weiterer Versuch in diesem Lauf.')
     sys.exit(1)
+elif os.environ.get('MSD_YOUTUBE_ONLY') == '1':
+    emit('has_work', 'false'); emit('urgent', 'false'); emit('is_youtube', 'false'); emit('is_social', 'false')
+    print('YouTube derzeit ohne Job:', youtube_status.get('reason', 'unknown'), youtube_status.get('next', ''))
+    sys.exit(0)
 else:
     social_status, social_reached = retry_fetch(social_work_url, 'Social preflight', attempts=2, timeout=15)
     social_has = bool(isinstance(social_status, dict) and social_status.get('has_work'))
