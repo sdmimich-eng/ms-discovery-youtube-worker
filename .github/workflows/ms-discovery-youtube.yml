@@ -8,7 +8,9 @@ on:
       - '.github/workflows/ms-discovery-youtube.yml'
   schedule:
     # Drei leichte Preflights je Stunde, höchstens ein Job pro Lauf.
-    - cron: '11,31,51 * * * *'
+    - cron: '12 * * * *'
+    - cron: '32 * * * *'
+    - cron: '47 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -34,6 +36,8 @@ jobs:
           MSD_WORKER_URL: ${{ secrets.MSD_WORKER_URL }}
           MSD_WORKER_SECRET: ${{ secrets.MSD_WORKER_SECRET }}
           MSD_CLAIM_FILE: worker/claimed_job.json
+          MSD_ALLOW_PUSH_CLAIM: ${{ contains(github.event.head_commit.message || '', '[msd-recovery]') && '1' || '0' }}
+          MSD_YOUTUBE_ONLY: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && '1' || '0' }}
         run: python3 worker/claim_job.py
 
       - name: Randomize optional publication timing
