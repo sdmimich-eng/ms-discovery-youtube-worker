@@ -65,28 +65,9 @@ def units_for(title, text):
 
 
 def make_quality_thumbnail(image,title,domain,output,forecast=False):
+    from PIL import Image, ImageOps
     with Image.open(image) as source:
-        bg=ImageOps.fit(ImageOps.exif_transpose(source).convert('RGB'),(1280,720),method=Image.Resampling.LANCZOS)
-    bg=ImageEnhance.Brightness(bg).enhance(.84)
-    d=ImageDraw.Draw(bg,'RGBA')
-    title=worker.clean_text(title)
-    # Remove only generic editorial suffixes, never a model number or a condition.
-    title=re.sub(r'\s+[–—-]\s+(?:was (?:du|Sie|Nutzer) jetzt wissen (?:musst|müssen)|das (?:musst du|müssen Sie) wissen|alles Wichtige im Überblick|einfach erklärt)\s*[.!?]?$','',title,flags=re.I)
-    for panel,min_size in [(790,48),(1170,36)]:
-        for size in range(72,min_size-1,-2):
-            f=worker.font(size,True); lines=worker.wrap(d,title,f,panel-104); lh=math.ceil(size*1.17)
-            if len(lines)*lh<=445 and all(d.textlength(line,font=f)<=panel-104 for line in lines):break
-        else:continue
-        break
-    else:raise RuntimeError('Thumbnail-Titel passt nicht vollständig')
-    d.rounded_rectangle((36,36,36+panel,684),radius=30,fill=(8,21,39,242))
-    d.rounded_rectangle((36,36,48,684),radius=6,fill=(56,199,240,255))
-    d.text((84,72),'MS RATGEBER' if not forecast else 'MS RATGEBER · EINSCHÄTZUNG',font=worker.font(30,True),fill=(115,220,255))
-    y=136+(445-len(lines)*lh)//2
-    for line in lines:
-        d.text((84,y),line,font=f,fill='white');y+=lh
-    d.text((84,622),domain,font=worker.font(28,True),fill=(184,216,237))
-    bg.save(output,quality=91,optimize=True)
+        ImageOps.fit(ImageOps.exif_transpose(source).convert('RGB'), (1280, 720), method=Image.Resampling.LANCZOS).save(output, quality=94, optimize=True)
 
 
 def main():
