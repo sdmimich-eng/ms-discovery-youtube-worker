@@ -774,39 +774,12 @@ def quality_content_overlay(title, heading, pts, domain, idx, total, out, compac
 
 
 def quality_thumbnail(bg_path, title, domain, out):
-    """At most five words, rendered as large lettering on a strong blue panel."""
-    from PIL import Image, ImageDraw
-    if bg_path and Path(bg_path).exists():
-        original = Image.open(bg_path).convert('RGB')
-        ratio = max(1280 / original.width, 720 / original.height)
-        scaled = original.resize((round(original.width * ratio), round(original.height * ratio)), Image.Resampling.LANCZOS)
-        left = (scaled.width - 1280) // 2
-        top = (scaled.height - 720) // 2
-        im = scaled.crop((left, top, left + 1280, top + 720))
-    else:
-        im = Image.new('RGB', (1280, 720), (20, 34, 53))
-    shade = Image.new('RGBA', im.size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(shade, 'RGBA')
-    d.rounded_rectangle((35, 310, 1245, 690), radius=25, fill=(4, 32, 83, 242))
-    phrase = v11.semantic_thumbnail_phrase(title, domain) if 'v11' in globals() else title
-    words = _clean(phrase or title).split()
-    phrase = ' '.join(words[:5]).rstrip(' ,;:')
-    # Keep thumbnail phrases short without leaving a dangling article.
-    if len(words) > 5 and phrase.split()[-1].casefold() in {
-        'mein', 'meine', 'meinen', 'mit', 'und', 'oder', 'für',
-        'auf', 'bei', 'der', 'die', 'das', 'den', 'dem', 'des', 'zu', 'zum', 'zur'
-    }:
-        phrase = ' '.join(words[:4]).rstrip(' ,;:')
-    if not phrase:
-        phrase = 'Kurz erklärt'
-    font, lines = v5.fit_text(d, phrase, 1120, 2, 96, 62, 2, True)
-    y = 360
-    for line in lines:
-        d.text((82, y), line, font=font, fill=(255, 255, 255, 255),
-               stroke_width=2, stroke_fill=(0, 0, 0, 255))
-        y += int(font.size * 1.16)
-    im = Image.alpha_composite(im.convert('RGBA'), shade).convert('RGB')
-    im.save(out, quality=95, subsampling=0)
+    from PIL import Image, ImageOps
+    if not bg_path or not Path(bg_path).exists():
+        Image.new('RGB', (1280, 720), (24, 49, 72)).save(out, quality=94)
+        return
+    with Image.open(bg_path) as source:
+        ImageOps.fit(ImageOps.exif_transpose(source).convert('RGB'), (1280, 720), method=Image.Resampling.LANCZOS).save(out, quality=94, optimize=True)
 
 
 def install_v13():
