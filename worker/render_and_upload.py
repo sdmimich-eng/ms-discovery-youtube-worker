@@ -162,7 +162,7 @@ def main():
             video=td/'video.mp4';subprocess.run(['ffmpeg','-y','-f','concat','-safe','0','-i',str(concat),'-i',str(td/'voice.wav'),'-vf','scale=1920:1080,format=yuv420p','-r','30','-c:v','libx264','-preset','medium','-crf','22','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',str(video)],check=True)
             vid=upload_youtube(video,job)
             if not vid: raise RuntimeError('YouTube lieferte keine Video-ID')
-            if slides: set_thumbnail(vid,slides[0],job['youtube_access_token'])
+            if bgs: set_thumbnail(vid,bgs[0],job['youtube_access_token'])
             print('Uploaded:',vid);complete(complete_url,jid,True,video_id=vid)
     except Exception as e:
         print('Worker error:',repr(e));complete(complete_url,jid,False,error=str(e)[:700]);return 1
