@@ -138,12 +138,13 @@ def thumbnail_hook(title):
     return t
 
 def make_thumbnail(bg_path,title,domain,out):
-    W,H=1280,720;im=background(bg_path,W,H);dr=ImageDraw.Draw(im,'RGBA');dr.rectangle((0,0,W,H),fill=(3,8,18,85));dr.rounded_rectangle((45,45,870,675),radius=36,fill=(5,12,24,205));dr.rounded_rectangle((45,45,70,675),radius=10,fill=(56,199,240,255))
-    badge='FEHLER LÖSEN' if re.search(r'fehler|nicht|problem|geht nicht',title,re.I) else 'SCHNELL ERKLÄRT'
-    dr.rounded_rectangle((105,95,425,155),radius=18,fill=(56,199,240,245));dr.text((130,108),badge,font=font(27,True),fill=(5,20,35))
-    fh=font(61,True);y=205
-    for line in wrap(dr,thumbnail_hook(title),fh,700)[:5]:dr.text((105,y),line,font=fh,fill='white');y+=72
-    dr.text((105,610),domain,font=font(29,True),fill=(205,220,235));im.save(out,quality=93)
+    from PIL import Image, ImageOps
+    if not bg_path or not Path(bg_path).exists():
+        Image.new('RGB', (1280, 720), (24, 49, 72)).save(out, quality=94)
+        return
+    with Image.open(bg_path) as source:
+        ImageOps.fit(ImageOps.exif_transpose(source).convert('RGB'), (1280, 720), method=Image.Resampling.LANCZOS).save(out, quality=94, optimize=True)
+
 
 def tts_chunks(text,max_chars=850):
     out=[];cur=''
