@@ -31,6 +31,12 @@ def complete(url, job_id, ok, **extra):
 
 def clean_text(s): return re.sub(r'\s+',' ',s or '').strip()
 
+def suitable_image_url(url, label=''):
+    from urllib.parse import unquote
+    u=urlparse(url or '')
+    if u.scheme not in ('http','https') or not u.netloc:return False
+    return not re.search(r'(?:^|[\W_])(?:logo|favicon|avatar|author|autor|gravatar|icon|placeholder|banner|sprite|profile|profilbild)(?:$|[\W_])',unquote(u.path)+' '+label,re.I) and not u.path.lower().endswith(('.svg','.ico'))
+
 def fetch_article(url, fallback):
     try:
         r=requests.get(url,timeout=8,headers={'User-Agent':'Mozilla/5.0 (compatible; MS-Ratgeber/1.1)'});r.raise_for_status()
@@ -45,13 +51,13 @@ def fetch_article(url, fallback):
         if len(text)<500:text=clean_text(fallback)
         text=text[:7000];imgs=[]
         og=soup.find('meta',attrs={'property':'og:image'})
-        if og and og.get('content'):imgs.append(urljoin(url,og['content']))
+        if og and og.get('content') and suitable_image_url(urljoin(url,og['content'])):imgs.append(urljoin(url,og['content']))
         if root:
             for im in root.find_all('img'):
                 src=im.get('data-src') or im.get('src')
                 if src:
                     u=urljoin(url,src)
-                    if u.startswith('http') and u not in imgs:imgs.append(u)
+                    if suitable_image_url(u, ' '.join([str(im.get('alt','')), ' '.join(im.get('class',[]))])) and u not in imgs:imgs.append(u)
                 if len(imgs)>=8:break
         return text,imgs
     except Exception as e:
@@ -78,7 +84,10 @@ def slide_points(text,max_points=3):
 def download_image(url,out):
     try:
         r=requests.get(url,timeout=8,headers={'User-Agent':'Mozilla/5.0'});r.raise_for_status();out.write_bytes(r.content)
-        im=Image.open(out);im.verify();return True
+        with Image.open(out) as im:
+            if im.width<480 or im.height<270 or not 1.15<=im.width/im.height<=3.0:return False
+            im.verify()
+        return True
     except Exception:return False
 
 def font(size,bold=False):
@@ -193,10 +202,21 @@ def upload_youtube(video,job):
     return up.json().get('id','')
 
 def set_thumbnail(video_id,image_path,token):
-    try:
-        raw=Path(image_path).read_bytes();url='https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId='+video_id+'&uploadType=media';r=requests.post(url,headers={'Authorization':'Bearer '+token,'Content-Type':'image/jpeg','Content-Length':str(len(raw))},data=raw,timeout=60)
-        print('Custom thumbnail set' if r.status_code in (200,201) else 'Thumbnail warning HTTP '+str(r.status_code))
-    except Exception as e:print('Thumbnail warning:',repr(e))
+    import time
+    raw=Path(image_path).read_bytes()
+    if len(raw)>2*1024*1024:
+        print('Thumbnail exceeds 2 MiB');return False
+    url='https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId='+video_id+'&uploadType=media'
+    for attempt in range(3):
+        try:
+            r=requests.post(url,headers={'Authorization':'Bearer '+token,'Content-Type':'image/jpeg','Content-Length':str(len(raw))},data=raw,timeout=30)
+            if r.ok:print('Custom thumbnail set');return True
+            print('Thumbnail warning HTTP '+str(r.status_code))
+            if r.status_code not in (408,429,500,502,503,504):return False
+        except requests.RequestException as e:print('Thumbnail warning:',type(e).__name__)
+        if attempt<2:time.sleep(2**attempt*3)
+    return False
+
 
 def main():
     if not WORKER_URL or not SECRET:print('MSD_WORKER_URL/MSD_WORKER_SECRET fehlen; nichts zu tun.');return 0
