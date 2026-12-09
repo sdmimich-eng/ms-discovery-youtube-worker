@@ -77,9 +77,10 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             td=Path(tmp); text,imgs=worker.fetch_article(job['article_url'],job.get('article_excerpt',''))
             images=[]
-            for i,u in enumerate(dict.fromkeys([job.get('image_url','')]+imgs[:3])):
+            for i,u in enumerate(dict.fromkeys([job.get('image_url','')]+imgs[:8])):
                 path=td/f'img{i}.jpg'
-                if u and worker.download_image(u,path):images.append(path)
+                if worker.suitable_image_url(u) and worker.download_image(u,path):images.append(path)
+                if len(images)>=3:break
             if not images:
                 # Neutraler Hintergrund statt Ausfall wegen fehlenden Bildes.
                 fallback=td/'neutral.jpg'
@@ -116,7 +117,9 @@ def main():
             if not worker.complete(url,jid,True,video_id=vid):
                 print('YouTube upload succeeded; WordPress confirmation missing. Video ID:',vid)
                 return 1
-            worker.set_thumbnail(vid,thumb,job['youtube_access_token'])
+            if images[0].name!='neutral.jpg':
+                if not worker.set_thumbnail(vid,thumb,job['youtube_access_token']):print('THUMBNAIL_NOT_CONFIRMED:',vid)
+            else:print('NO_SUITABLE_ARTICLE_IMAGE:',vid)
             return 0
     except Exception as exc:
         print('Worker error:',repr(exc))
