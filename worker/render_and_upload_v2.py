@@ -190,8 +190,41 @@ def build_narration(title,text):
 def ffprobe_duration(path):
     x=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(path)],text=True).strip();return max(1.0,float(x))
 
+def enrich_description(job, article_text):
+    """Use the already downloaded article; no extra requests or generated claims."""
+    original = str(job.get('description') or '').strip()
+    if not original: original = 'Vollständiger Ratgeber: ' + str(job.get('short_url') or job.get('article_url') or '')
+    # YouTube API limit is 5000 UTF-8 bytes. Preserve existing links and disclosures.
+    def safe(s):
+        return s.replace('<', '‹').replace('>', '›')
+    original = safe(original)
+    if len(original.encode('utf-8')) >= 5000:
+        return original.encode('utf-8')[:5000].decode('utf-8', 'ignore')
+    title = safe(clean_text(job.get('title', '')))
+    keywords = []
+    for value in [title] + list(job.get('categories') or []):
+        if not isinstance(value, str): continue
+        value = safe(clean_text(value))
+        if value and len(value) <= 120 and value.casefold() not in {x.casefold() for x in keywords}:
+            keywords.append(value)
+        if len(keywords) >= 6: break
+    tail = '\n\nThemen im Überblick: ' + ' · '.join(keywords) if keywords else ''
+    if len((original + tail).encode('utf-8')) > 5000: tail = ''
+    intro = '\n\nAus dem Ratgeber – Hintergründe und praktische Hinweise:\n'
+    parts = []
+    seen = set()
+    for sentence in sentences(article_text):
+        sentence = safe(sentence)
+        key = sentence.casefold()
+        if key in seen or key in original.casefold() or len(sentence) > 900 or not sentence.endswith(('.', '!', '?')): continue
+        candidate = original + intro + '\n\n'.join(parts + [sentence]) + tail
+        if len(candidate.encode('utf-8')) > 5000: continue
+        parts.append(sentence)
+        seen.add(key)
+    return original + (intro + '\n\n'.join(parts) if parts else '') + tail
+
 def upload_youtube(video,job):
-    token=job['youtube_access_token'];meta={'snippet':{'title':job['title'][:100],'description':job['description'][:5000],'categoryId':'26','defaultLanguage':'de'},'status':{'privacyStatus':job.get('privacy','public'),'selfDeclaredMadeForKids':False,'containsSyntheticMedia':bool(job.get('contains_synthetic_media',True))}}
+    token=job['youtube_access_token'];meta={'snippet':{'title':job['title'][:100],'description':job['description'].encode('utf-8')[:5000].decode('utf-8','ignore'),'categoryId':'26','defaultLanguage':'de'},'status':{'privacyStatus':job.get('privacy','public'),'selfDeclaredMadeForKids':False,'containsSyntheticMedia':bool(job.get('contains_synthetic_media',True))}}
     url='https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';size=os.path.getsize(video)
     r=requests.post(url,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'video/mp4','X-Upload-Content-Length':str(size)},data=json.dumps(meta,ensure_ascii=False).encode(),timeout=30)
     if r.status_code not in (200,201):raise RuntimeError('YouTube init HTTP %s: %s'%(r.status_code,r.text[:500]))
@@ -239,6 +272,7 @@ def main():
                 for sl in slides:f.write("file '%s'\nduration %.3f\n"%(str(sl).replace("'","'\\''"),per))
                 f.write("file '%s'\n"%str(slides[-1]).replace("'","'\\''"))
             video=td/'video.mp4';subprocess.run(['ffmpeg','-y','-f','concat','-safe','0','-i',str(concat),'-i',str(td/'voice.wav'),'-vf','scale=1920:1080,format=yuv420p','-r','30','-c:v','libx264','-preset','medium','-crf','22','-c:a','aac','-b:a','128k','-shortest','-movflags','+faststart',str(video)],check=True)
+            job['description']=enrich_description(job,text)
             vid=upload_youtube(video,job)
             if not vid:raise RuntimeError('YouTube lieferte keine Video-ID')
             set_thumbnail(vid,thumb,job['youtube_access_token']);print('Uploaded:',vid);complete(complete_url,jid,True,video_id=vid)
